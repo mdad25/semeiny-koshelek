@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="Семейный кошелёк — общий бюджет семьи">
+  <title>Семейный кошелёк</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <section id="login-screen" class="login-card">
+      <div class="brand-mark">₽</div>
+      <p class="eyebrow">ОБЩИЙ БЮДЖЕТ</p>
+      <h1>Семейный кошелёк</h1>
+      <p class="muted">Войдите в общий аккаунт, чтобы видеть одни и те же данные на обоих телефонах.</p>
+      <form id="login-form" class="stack">
+        <label>Электронная почта<input id="login-email" type="email" autocomplete="username" required placeholder="name@example.com"></label>
+        <label>Пароль<input id="login-password" type="password" autocomplete="current-password" required placeholder="Пароль"></label>
+        <button class="primary" type="submit">Войти</button>
+        <button class="text-button" id="show-signup" type="button">Создать общий аккаунт</button>
+      </form>
+      <p id="login-message" class="message" aria-live="polite"></p>
+    </section>
+
+    <section id="app-screen" class="hidden">
+      <header class="topbar">
+        <div><p class="eyebrow">ОБЩИЙ БЮДЖЕТ</p><h1>Семейный кошелёк</h1></div>
+        <button id="logout" class="quiet-button" type="button">Выйти</button>
+      </header>
+
+      <section class="balance-card">
+        <div class="balance-top"><span>Свободные деньги</span><span class="live-dot">● СИНХРОНИЗАЦИЯ</span></div>
+        <div id="free-balance" class="balance">0 ₽</div>
+        <div class="balance-bottom">
+          <div><span>Доходы</span><strong id="total-income">0 ₽</strong></div>
+          <div><span>Расходы</span><strong id="total-expenses">0 ₽</strong></div>
+        </div>
+      </section>
+
+      <section class="goal-grid">
+        <article class="goal-card">
+          <div class="goal-heading"><span class="goal-icon">🎯</span><span>Погашение долга</span></div>
+          <strong id="debt-saved">100 000 ₽</strong>
+          <div class="progress"><span id="debt-progress"></span></div>
+          <small id="debt-caption">Цель 300 000 ₽ · до 1 мая 2027</small>
+        </article>
+        <article class="goal-card">
+          <div class="goal-heading"><span class="goal-icon">✨</span><span>Лазерная процедура</span></div>
+          <strong id="laser-saved">0 ₽</strong>
+          <div class="progress"><span id="laser-progress"></span></div>
+          <small>Накопления на процедуру</small>
+        </article>
+      </section>
+
+      <section class="actions">
+        <button id="add-income" class="action income-action" type="button"><span>＋</span> Добавить доход</button>
+        <button id="add-expense" class="action expense-action" type="button"><span>－</span> Добавить расход</button>
+        <button id="add-saving" class="action saving-action" type="button"><span>↗</span> Перевести в накопления</button>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading"><div><p class="eyebrow">ОПЕРАЦИИ</p><h2>История</h2></div><button id="refresh" class="quiet-button" type="button">Обновить</button></div>
+        <div class="filters">
+          <select id="filter-type" aria-label="Тип операции"><option value="all">Все операции</option><option value="income">Доходы</option><option value="expense">Расходы</option><option value="saving">Накопления</option></select>
+          <select id="filter-person" aria-label="Кто"><option value="all">Все</option><option value="user">Я</option><option value="partner">Партнёр</option></select>
+        </div>
+        <div id="transactions" class="transactions"><p class="empty">Пока операций нет. Добавьте первую.</p></div>
+      </section>
+
+      <section class="panel settings-panel">
+        <div class="section-heading"><div><p class="eyebrow">НАСТРОЙКИ</p><h2>Категории</h2></div></div>
+        <form id="category-form" class="category-form">
+          <input id="category-name" maxlength="40" required placeholder="Новая категория">
+          <select id="category-type"><option value="expense">Расход</option><option value="income">Доход</option></select>
+          <button class="secondary" type="submit">Добавить</button>
+        </form>
+        <div id="categories" class="category-list"></div>
+      </section>
+      <p class="footer-note">Данные хранятся в облаке Supabase и доступны после входа с любого устройства.</p>
+    </section>
+  </main>
+
+  <dialog id="transaction-dialog">
+    <form id="transaction-form" method="dialog" class="dialog-content">
+      <div class="dialog-heading"><h2 id="dialog-title">Новая операция</h2><button class="icon-button" type="button" data-close="transaction-dialog">✕</button></div>
+      <input id="transaction-type" type="hidden" value="expense">
+      <label>Сумма, ₽<input id="transaction-amount" type="number" min="0.01" step="0.01" required placeholder="Например, 2500"></label>
+      <label>Дата<input id="transaction-date" type="date" required></label>
+      <label>Кто совершил операцию<select id="transaction-person"><option value="user">Я</option><option value="partner">Партнёр</option></select></label>
+      <label id="category-field">Категория<select id="transaction-category"></select></label>
+      <label>Комментарий<input id="transaction-note" maxlength="160" placeholder="Необязательно"></label>
+      <p id="dialog-error" class="message" aria-live="polite"></p>
+      <button class="primary" type="submit">Сохранить</button>
+    </form>
+  </dialog>
+  <dialog id="signup-dialog">
+    <form id="signup-form" method="dialog" class="dialog-content">
+      <div class="dialog-heading"><h2>Общий аккаунт</h2><button class="icon-button" type="button" data-close="signup-dialog">✕</button></div>
+      <p class="muted">Создайте один аккаунт и используйте одинаковые данные входа на обоих телефонах.</p>
+      <label>Электронная почта<input id="signup-email" type="email" required></label>
+      <label>Пароль<input id="signup-password" type="password" minlength="8" required placeholder="Не менее 8 символов"></label>
+      <button class="primary" type="submit">Создать аккаунт</button>
+      <p id="signup-message" class="message" aria-live="polite"></p>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
