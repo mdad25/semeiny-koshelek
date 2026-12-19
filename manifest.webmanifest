@@ -1,0 +1,17 @@
+{
+  "name": "Семейный кошелёк",
+  "short_name": "Кошелёк",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101915",
+  "theme_color": "#17231f",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,189 +1,176 @@
 (() => {
   const cfg = window.APP_CONFIG || {};
-  const $ = (id) => document.getElementById(id);
-  const money = (n) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(Number(n || 0)) + ' ₽';
-  const today = () => new Date().toLocaleDateString('en-CA');
-  let db, user, categories = [], transactions = [], goals = [];
-  let activeType = 'expense';
+  const client = window.supabase?.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+  const $ = id => document.getElementById(id);
+  const money = n => new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0}).format(Number(n)||0);
+  let user = null, transactions = [], categories = [], goals = {debt:100000,laser:0}, type = 'income';
 
-  function toast(message) {
-    $('toast').textContent = message;
-    $('toast').classList.add('show');
-    setTimeout(() => $('toast').classList.remove('show'), 2600);
-  }
-  function showMessage(id, message) { $(id).textContent = message || ''; }
-  function setLoggedIn(value) {
-    $('login-screen').classList.toggle('hidden', value);
-    $('app-screen').classList.toggle('hidden', !value);
-  }
-  function clientReady() {
-    if (!window.supabase || !cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY || cfg.SUPABASE_ANON_KEY.includes('ВСТАВЬТЕ')) {
-      showMessage('login-message', 'Сначала заполните URL и публичный ключ в файле config.js.');
-      return false;
+  const OPENING='Начальный остаток', ADJUST='Корректировка остатка';
+  const isAdj = x => (x.type==='income'||x.type==='expense') && (x.note===OPENING||x.note===ADJUST);
+  const today = () => { const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+  let currentFree = 0, hasAdj = false;
+  const defaults = [
+    ['Зарплата','income'],['Прочий доход','income'],['Продукты','expense'],
+    ['Бензин','expense'],['Квартира','expense'],['Кредит','expense'],
+    ['Интернет и связь','expense'],['Красота и уход','expense'],['Развлечения','expense'],['Прочее','expense']
+  ];
+  const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const say = (id,text) => { $(id).textContent = text || ''; };
+  function toast(text){$('toast').textContent=text;$('toast').style.display='block';setTimeout(()=>$('toast').style.display='none',2300);}
+  function showApp(on){$('login-screen').classList.toggle('hidden',on);$('app-screen').classList.toggle('hidden',!on);$('logout').classList.toggle('hidden',!on);}
+
+  async function seedDefaults(){
+    const c = await client.from('categories').select('id').limit(1);
+    if(c.error) throw c.error;
+    if(!c.data?.length){
+      const r = await client.from('categories').insert(defaults.map(([name,kind])=>({user_id:user.id,name,type:kind})));
+      if(r.error) throw r.error;
     }
-    db = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
-    return true;
+    const g = await client.from('savings_goals').select('id').limit(1);
+    if(g.error) throw g.error;
+    if(!g.data?.length){
+      const r = await client.from('savings_goals').insert([
+        {user_id:user.id,key:'debt',name:'Погашение долга',target_amount:300000,initial_amount:100000,deadline:'2027-05-01'},
+        {user_id:user.id,key:'laser',name:'Лазер',target_amount:0,initial_amount:0}
+      ]);
+      if(r.error) throw r.error;
+    }
   }
-  async function loadAll() {
-    const [catRes, txRes, goalRes] = await Promise.all([
-      db.from('categories').select('*').order('name'),
-      db.from('transactions').select('*').order('occurred_on', { ascending: false }).order('created_at', { ascending: false }).limit(500),
-      db.from('savings_goals').select('*').order('created_at')
+
+  async function load(){
+    const [tr,ca,go] = await Promise.all([
+      client.from('transactions').select('*').order('occurred_on',{ascending:false}),
+      client.from('categories').select('*').order('name'),
+      client.from('savings_goals').select('*')
     ]);
-    for (const r of [catRes, txRes, goalRes]) if (r.error) throw r.error;
-    categories = catRes.data || []; transactions = txRes.data || []; goals = goalRes.data || [];
+    if(tr.error) throw tr.error;if(ca.error) throw ca.error;if(go.error) throw go.error;
+    transactions = tr.data || [];categories = ca.data || [];
+    goals = {debt:100000,laser:0};
+    (go.data||[]).forEach(g=>{goals[g.key]=Number(g.initial_amount||0);});
     render();
   }
-  async function ensureDefaults() {
-    const { data, error } = await db.from('categories').select('id').limit(1);
-    if (error) throw error;
-    if (!data.length) {
-      const defaults = [
-        ['Продукты','expense'],['Жильё','expense'],['Кредит','expense'],['Топливо','expense'],
-        ['Интернет и связь','expense'],['Красота и уход','expense'],['Автомобиль','expense'],['Прочее','expense'],
-        ['Зарплата','income'],['Прочий доход','income']
-      ].map(([name,type]) => ({name,type}));
-      const ins = await db.from('categories').insert(defaults);
-      if (ins.error) throw ins.error;
-    }
-    const { data: gs, error: ge } = await db.from('savings_goals').select('id').limit(1);
-    if (ge) throw ge;
-    if (!gs.length) {
-      const ins = await db.from('savings_goals').insert([
-        { key:'debt', name:'Погашение долга', target_amount:300000, initial_amount:100000, deadline:'2027-05-01' },
-        { key:'laser', name:'Лазерная процедура', target_amount:8000, initial_amount:0, deadline:null }
-      ]);
-      if (ins.error) throw ins.error;
-    }
+
+  function render(){
+    const real = transactions.filter(x=>!isAdj(x));
+    const income = real.filter(x=>x.type==='income').reduce((s,x)=>s+Number(x.amount),0);
+    const expense = real.filter(x=>x.type==='expense').reduce((s,x)=>s+Number(x.amount),0);
+    const adj = transactions.filter(isAdj).reduce((s,x)=>s+(x.type==='income'?1:-1)*Number(x.amount),0);
+    hasAdj = transactions.some(isAdj);
+    const debtAdds = transactions.filter(x=>x.goal_key==='debt'&&(x.type==='saving'||x.type==='saving_return')).reduce((s,x)=>s+(x.type==='saving'?1:-1)*Number(x.amount),0);
+    const laserAdds = transactions.filter(x=>x.goal_key==='laser'&&(x.type==='saving'||x.type==='saving_return')).reduce((s,x)=>s+(x.type==='saving'?1:-1)*Number(x.amount),0);
+    const debt = Number(goals.debt||0) + debtAdds;
+    const laser = Number(goals.laser||0) + laserAdds;
+    currentFree = income-expense+adj-debtAdds-laserAdds;
+    $('free-balance').textContent=money(currentFree);
+    $('set-balance').textContent=hasAdj?'Сверить остаток':'Указать, сколько денег сейчас';
+    $('total-income').textContent=money(income);$('total-expenses').textContent=money(expense);
+    $('debt-saved').textContent=money(debt);$('debt-progress').style.width=Math.min(100,debt/300000*100)+'%';
+    $('debt-caption').textContent=`Осталось ${money(Math.max(0,300000-debt))} до 1 мая 2027`;
+    $('laser-saved').textContent=money(laser);
+    $('laser-progress').style.width='0%';
+
+    const ft=$('filter-type').value, fp=$('filter-person').value;
+    const visible=transactions.filter(x=>(ft==='all'||x.type===ft)&&(fp==='all'||(fp==='me'?x.person==='user':x.person===fp)));
+    $('transactions').innerHTML=visible.length?visible.map(x=>{
+      const category=isAdj(x)?x.note:categories.find(c=>String(c.id)===String(x.category_id))?.name ||
+        (x.type==='saving' || x.type==='saving_return'?(x.goal_key==='debt'?'Погашение долга':'Лазер'):'Без категории');
+      const sign=x.type==='expense'?'−':x.type==='saving'?'↗':'+';
+      return `<div class="entry"><div>${esc(category)}<small>${esc(x.occurred_on||'')} · ${x.person==='partner'?'Девушка':'Я'}${x.note&&!isAdj(x)?' · '+esc(x.note):''}</small></div><div class="amount ${esc(x.type)}">${sign}${money(x.amount)}</div></div>`;
+    }).join(''):'<p class="muted">Операций пока нет.</p>';
+
+    $('categories').innerHTML=categories.map(c=>`<div class="entry"><span>${esc(c.name)}<small>${c.type==='income'?'Доход':'Расход'}</small></span><button class="secondary" type="button" data-delete-category="${esc(c.id)}">Удалить</button></div>`).join('');
+    $('transaction-category').innerHTML=categories.filter(c=>c.type===type).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
   }
-  function render() {
-    const income = transactions.filter(t => t.type === 'income').reduce((s,t)=>s+Number(t.amount),0);
-    const expense = transactions.filter(t => t.type === 'expense').reduce((s,t)=>s+Number(t.amount),0);
-    const savedOut = transactions.filter(t => t.type === 'saving').reduce((s,t)=>s+Number(t.amount),0);
-    const savedIn = transactions.filter(t => t.type === 'saving_return').reduce((s,t)=>s+Number(t.amount),0);
-    const debt = goals.find(g=>g.key==='debt');
-    const laser = goals.find(g=>g.key==='laser');
-    const debtSaved = Number(debt?.initial_amount || 0) + transactions.filter(t=>t.goal_key==='debt' && t.type==='saving').reduce((s,t)=>s+Number(t.amount),0) - transactions.filter(t=>t.goal_key==='debt' && t.type==='saving_return').reduce((s,t)=>s+Number(t.amount),0);
-    const laserSaved = Number(laser?.initial_amount || 0) + transactions.filter(t=>t.goal_key==='laser' && t.type==='saving').reduce((s,t)=>s+Number(t.amount),0) - transactions.filter(t=>t.goal_key==='laser' && t.type==='saving_return').reduce((s,t)=>s+Number(t.amount),0);
-    $('total-income').textContent = money(income);
-    $('total-expenses').textContent = money(expense);
-    $('free-balance').textContent = money(income - expense - savedOut + savedIn);
-    $('debt-saved').textContent = money(debtSaved);
-    $('laser-saved').textContent = money(laserSaved);
-    $('debt-progress').style.width = Math.min(100, Math.max(0, debtSaved / 300000 * 100)) + '%';
-    $('laser-progress').style.width = Math.min(100, Math.max(0, laserSaved / 8000 * 100)) + '%';
-    $('debt-caption').textContent = `${money(300000-debtSaved)} осталось до цели · срок 1 мая 2027`;
-    renderCategories(); renderTransactions();
+
+  function openTransaction(nextType){
+    type=nextType;$('transaction-type').value=type;
+    $('dialog-title').textContent=type==='balance'?'Сколько денег сейчас':type==='income'?'Новый доход':type==='expense'?'Новый расход':'Пополнение накоплений';
+    $('category-field').classList.toggle('hidden',type==='saving'||type==='balance');
+    $('person-field').classList.toggle('hidden',type==='balance');
+    $('note-field').classList.toggle('hidden',type==='balance');
+    $('amount-label').textContent=type==='balance'?'Сколько денег у вас сейчас, ₽':'Сумма, ₽';
+    $('goal-field').classList.toggle('hidden',type!=='saving');
+    $('transaction-date').value=today();
+    $('transaction-amount').value='';$('transaction-note').value='';say('dialog-error',type==='balance'?'Приложение запишет разницу с текущим балансом как корректировку.':'');
+    render();$('transaction-dialog').showModal();
   }
-  function renderCategories() {
-    const options = categories.filter(c=>c.type === (activeType === 'income' ? 'income' : 'expense'));
-    $('transaction-category').innerHTML = options.map(c=>`<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
-    $('categories').innerHTML = categories.map(c=>`<span class="category-chip">${escapeHtml(c.name)} · ${c.type==='income'?'доход':'расход'} <button type="button" data-delete-category="${c.id}" aria-label="Удалить категорию">×</button></span>`).join('') || '<span class="muted">Категорий пока нет</span>';
-  }
-  function renderTransactions() {
-    const type = $('filter-type').value, person = $('filter-person').value;
-    const list = transactions.filter(t => (type==='all' || t.type===type || (type==='saving' && t.type==='saving_return')) && (person==='all' || t.person===person));
-    $('transactions').innerHTML = list.length ? list.map(t=>{
-      const cat = categories.find(c=>c.id===t.category_id);
-      const sign = t.type==='income' || t.type==='saving_return' ? '+' : '−';
-      const label = t.type==='saving' ? `В накопления: ${t.goal_key==='debt'?'Погашение долга':'Лазерная процедура'}` : t.type==='saving_return' ? 'Возврат из накоплений' : (cat?.name || (t.type==='income'?'Доход':'Расход'));
-      const personLabel = t.person==='partner'?'Партнёр':'Я';
-      return `<div class="transaction"><div class="tx-main"><div class="tx-title">${escapeHtml(label)}</div><div class="tx-meta">${formatDate(t.occurred_on)} · ${personLabel}${t.note?' · '+escapeHtml(t.note):''}</div></div><div class="tx-right"><div class="tx-amount ${t.type}">${sign}${money(t.amount)}</div><button class="delete-tx" type="button" data-delete-tx="${t.id}">Удалить</button></div></div>`;
-    }).join('') : '<p class="empty">Операций по выбранным фильтрам нет.</p>';
-  }
-  function formatDate(s) { if (!s) return ''; const [y,m,d]=s.split('-'); return `${d}.${m}.${y}`; }
-  function escapeHtml(s) { return String(s ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-  function openTransaction(type) {
-    activeType = type;
-    $('transaction-type').value = type;
-    $('dialog-title').textContent = type==='income'?'Добавить доход':type==='expense'?'Добавить расход':'Перевести в накопления';
-    $('category-field').classList.toggle('hidden', type==='saving');
-    $('transaction-date').value = today();
-    $('transaction-amount').value = '';
-    $('transaction-note').value = '';
-    showMessage('dialog-error','');
-    if (type==='saving') {
-      $('transaction-category').innerHTML = '<option value="debt">Погашение долга</option><option value="laser">Лазерная процедура</option>';
-      $('transaction-category').value = 'debt';
-    } else renderCategories();
-    $('transaction-dialog').showModal();
-  }
-  async function saveTransaction(e) {
+
+  $('login-form').addEventListener('submit',async e=>{
     e.preventDefault();
-    const type = $('transaction-type').value, amount = Number($('transaction-amount').value);
-    if (!Number.isFinite(amount) || amount<=0) return showMessage('dialog-error','Укажите сумму больше нуля.');
-    const categoryValue = $('transaction-category').value;
-    const payload = {
-      type, amount, occurred_on:$('transaction-date').value, person:$('transaction-person').value,
-      note:$('transaction-note').value.trim() || null,
-      category_id:type==='saving'?null:categoryValue,
-      goal_key:type==='saving'?categoryValue:null,
-      user_id:user.id
-    };
-    const {error} = await db.from('transactions').insert(payload);
-    if (error) return showMessage('dialog-error', error.message);
-    $('transaction-dialog').close(); await loadAll(); toast('Операция сохранена');
-  }
-  async function addCategory(e) {
-    e.preventDefault();
-    const name=$('category-name').value.trim(), type=$('category-type').value;
-    if (!name) return;
-    const {error}=await db.from('categories').insert({name,type});
-    if(error) return toast(error.message);
-    $('category-name').value=''; await loadAll(); toast('Категория добавлена');
-  }
-  async function deleteCategory(id) {
-    if(!confirm('Удалить категорию? Старые операции сохранятся.')) return;
-    const {error}=await db.from('categories').delete().eq('id',id);
-    if(error) return toast(error.message);
-    await loadAll(); toast('Категория удалена');
-  }
-  async function deleteTransaction(id) {
-    if(!confirm('Удалить эту операцию?')) return;
-    const {error}=await db.from('transactions').delete().eq('id',id);
-    if(error) return toast(error.message);
-    await loadAll(); toast('Операция удалена');
-  }
-  async function boot() {
-    if (!clientReady()) return;
-    const {data:{session}}=await db.auth.getSession();
-    if(session) { user=session.user; await enterApp(); }
-    db.auth.onAuthStateChange(async (_event, session)=> {
-      if(session && !user) { user=session.user; try { await enterApp(); } catch(e) { toast(e.message); } }
-      if(!session) { user=null; setLoggedIn(false); }
-    });
-  }
-  async function enterApp() {
-    setLoggedIn(true);
-    try { await ensureDefaults(); await loadAll(); }
-    catch(e) { toast('Ошибка загрузки: '+e.message); }
-  }
-  $('login-form').addEventListener('submit', async e=>{
-    e.preventDefault(); if(!db && !clientReady()) return;
-    showMessage('login-message','Входим…');
-    const {error}=await db.auth.signInWithPassword({email:$('login-email').value.trim(),password:$('login-password').value});
-    showMessage('login-message',error?error.message:'');
-    if(!error) { user=(await db.auth.getUser()).data.user; await enterApp(); }
+    if(!client)return say('login-message','Проверь config.js: не указан ключ Supabase.');
+    say('login-message','Входим…');
+    const r=await client.auth.signInWithPassword({email:$('login-email').value,password:$('login-password').value});
+    if(r.error)return say('login-message',r.error.message);
+    await start();
   });
-  $('show-signup').addEventListener('click',()=>$('signup-dialog').showModal());
+  $('show-signup').onclick=()=>$('signup-dialog').showModal();
+  $('cancel-signup').onclick=()=>$('signup-dialog').close();
   $('signup-form').addEventListener('submit',async e=>{
-    e.preventDefault(); if(!db && !clientReady()) return;
-    const {data,error}=await db.auth.signUp({email:$('signup-email').value.trim(),password:$('signup-password').value});
-    showMessage('signup-message',error?error.message:'Аккаунт создан. Если включено подтверждение почты, подтвердите письмо, затем войдите.');
-    if(!error && data.session){$('signup-dialog').close();user=data.user;await enterApp();}
+    e.preventDefault();
+    const r=await client.auth.signUp({email:$('signup-email').value,password:$('signup-password').value});
+    say('signup-message',r.error?.message || 'Аккаунт создан. Если требуется подтверждение, проверь почту.');
+    if(!r.error&&r.data.session){$('signup-dialog').close();await start();}
   });
-  $('logout').addEventListener('click',async()=>{await db.auth.signOut();user=null;setLoggedIn(false);});
-  $('add-income').addEventListener('click',()=>openTransaction('income'));
-  $('add-expense').addEventListener('click',()=>openTransaction('expense'));
-  $('add-saving').addEventListener('click',()=>openTransaction('saving'));
-  $('transaction-form').addEventListener('submit',saveTransaction);
-  $('category-form').addEventListener('submit',addCategory);
-  $('filter-type').addEventListener('change',renderTransactions);
-  $('filter-person').addEventListener('change',renderTransactions);
-  $('refresh').addEventListener('click',async()=>{try{await loadAll();toast('Данные обновлены');}catch(e){toast(e.message);}});
-  $('categories').addEventListener('click',e=>{const b=e.target.closest('[data-delete-category]');if(b)deleteCategory(b.dataset.deleteCategory);});
-  $('transactions').addEventListener('click',e=>{const b=e.target.closest('[data-delete-tx]');if(b)deleteTransaction(b.dataset.deleteTx);});
-  document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>$(b.dataset.close).close()));
-  $('transaction-date').value=today();
-  boot();
+  $('logout').onclick=async()=>{await client.auth.signOut();user=null;showApp(false);};
+  $('add-income').onclick=()=>openTransaction('income');
+  $('add-expense').onclick=()=>openTransaction('expense');
+  $('add-saving').onclick=()=>openTransaction('saving');
+  $('cancel-dialog').onclick=()=>$('transaction-dialog').close();
+
+  async function saveBalance(target){
+    if(!Number.isFinite(target))return say('dialog-error','Введи сумму цифрами.');
+    const diff=Math.round((target-currentFree)*100)/100;
+    if(diff===0){$('transaction-dialog').close();return toast('Остаток уже совпадает');}
+    const r=await client.from('transactions').insert({
+      user_id:user.id,type:diff>0?'income':'expense',amount:Math.abs(diff),
+      occurred_on:$('transaction-date').value,person:'user',
+      note:hasAdj?ADJUST:OPENING,category_id:null,goal_key:null
+    });
+    if(r.error)return say('dialog-error',r.error.message);
+    $('transaction-dialog').close();await load();toast('Остаток обновлён');
+  }
+  $('set-balance').onclick=()=>openTransaction('balance');
+  $('transaction-form').addEventListener('submit',async e=>{
+    e.preventDefault();
+    const amount=Number($('transaction-amount').value);
+    const kind=$('transaction-type').value;
+    if(kind==='balance')return saveBalance(amount);
+    if(!(amount>0))return say('dialog-error','Укажи сумму больше нуля.');
+    const row={
+      user_id:user.id,type:kind,amount,
+      occurred_on:$('transaction-date').value,
+      person:$('transaction-person').value==='me'?'user':'partner',
+      note:$('transaction-note').value.trim()||null,
+      category_id:kind==='saving'?null:($('transaction-category').value||null),
+      goal_key:kind==='saving'?$ ('transaction-goal').value:null
+    };
+    const r=await client.from('transactions').insert(row);
+    if(r.error)return say('dialog-error',r.error.message);
+    $('transaction-dialog').close();await load();toast('Операция сохранена');
+  });
+
+  $('category-form').addEventListener('submit',async e=>{
+    e.preventDefault();
+    const r=await client.from('categories').insert({user_id:user.id,name:$('category-name').value.trim(),type:$('category-type').value});
+    if(r.error)return toast(r.error.message);
+    $('category-name').value='';await load();
+  });
+  $('categories').addEventListener('click',async e=>{
+    const id=e.target.dataset.deleteCategory;if(!id)return;
+    if(!confirm('Удалить категорию?'))return;
+    const r=await client.from('categories').delete().eq('id',id);
+    if(r.error)return toast(r.error.message);await load();
+  });
+  $('filter-type').onchange=render;$('filter-person').onchange=render;
+
+  async function start(){
+    if(!client)return showApp(false);
+    const result=await client.auth.getUser();user=result.data.user;
+    if(!user)return showApp(false);
+    try{await seedDefaults();await load();showApp(true);}
+    catch(err){showApp(false);say('login-message','Ошибка загрузки: '+err.message);}
+  }
+
+  if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+  if(client)client.auth.getSession().then(({data})=>{if(data.session)start();});
 })();
