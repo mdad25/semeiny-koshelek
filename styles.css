@@ -25,3 +25,12 @@ input[type=date]{-webkit-appearance:none;appearance:none;display:block;text-alig
 input[type=date]::-webkit-date-and-time-value{text-align:left;min-height:1.2em}
 input[type=date]::-webkit-datetime-edit{padding:0;text-align:left}
 #set-balance{width:100%;margin-top:14px}
+.month-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}.month-nav strong{font-size:17px}.month-nav button{width:46px;padding:10px 0;font-size:20px}
+.budget-row{margin:10px 0;padding:11px 12px;border-radius:12px;background:#17231d;border-left:4px solid #5b6b61}
+.budget-head{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.budget-head b{font-size:14px;white-space:nowrap}
+.budget-row .progress{margin:9px 0 7px}.budget-row small{color:#aab8af}
+.budget-row.ok{border-left-color:#8ed6a4}.budget-row.ok .progress span{background:#8ed6a4}.budget-row.ok b{color:#8ed6a4}
+.budget-row.warn{border-left-color:#e8bd85}.budget-row.warn .progress span{background:#e8bd85}.budget-row.warn b{color:#e8bd85}
+.budget-row.over{border-left-color:#f19b8d;background:#2e1f1c}.budget-row.over .progress span{background:#f19b8d}.budget-row.over b{color:#f19b8d}
+.budget-row.nolimit .progress span{background:#5b6b61}.budget-row.nolimit b{color:#aab8af}
+button.wide{width:100%;margin-top:8px}#budget-dialog{max-height:88vh;overflow:auto}

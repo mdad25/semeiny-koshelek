@@ -62,6 +62,15 @@
       </div>
 
       <section class="panel">
+        <h2>Бюджет месяца</h2>
+        <div class="month-nav"><button id="budget-prev" class="secondary" type="button" aria-label="Предыдущий месяц">‹</button><strong id="budget-month"></strong><button id="budget-next" class="secondary" type="button" aria-label="Следующий месяц">›</button></div>
+        <p id="budget-total" class="muted"></p>
+        <p id="budget-hint" class="muted hidden">Лимитов на этот месяц пока нет. Нажми «Задать лимиты».</p>
+        <div id="budget-list"></div>
+        <button id="edit-budget" class="secondary wide" type="button">Задать лимиты</button>
+      </section>
+
+      <section class="panel">
         <h2>История операций</h2>
         <div class="filters">
           <select id="filter-type" aria-label="Тип операции">
@@ -99,6 +108,16 @@
       <label id="note-field">Комментарий<input id="transaction-note" maxlength="160"></label>
       <p id="dialog-error" class="message" aria-live="polite"></p>
       <div class="actions"><button id="cancel-dialog" class="secondary" type="button">Отмена</button><button type="submit">Сохранить</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="budget-dialog">
+    <form id="budget-form">
+      <h2 id="budget-title">Лимиты</h2>
+      <p class="muted">Сколько выделяем на каждую статью в этом месяце.</p>
+      <div id="budget-fields"></div>
+      <p id="budget-error" class="message" aria-live="polite"></p>
+      <div class="actions"><button id="cancel-budget" class="secondary" type="button">Отмена</button><button type="submit">Сохранить</button></div>
     </form>
   </dialog>
 

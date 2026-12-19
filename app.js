@@ -8,7 +8,7 @@
   const OPENING='Начальный остаток', ADJUST='Корректировка остатка';
   const isAdj = x => (x.type==='income'||x.type==='expense') && (x.note===OPENING||x.note===ADJUST);
   const today = () => { const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
-  let currentFree = 0, hasAdj = false;
+  let currentFree = 0, hasAdj = false, budgets = {}, budgetMonth = today().slice(0,7);
   const defaults = [
     ['Зарплата','income'],['Прочий доход','income'],['Продукты','expense'],
     ['Бензин','expense'],['Квартира','expense'],['Кредит','expense'],
@@ -80,7 +80,52 @@
 
     $('categories').innerHTML=categories.map(c=>`<div class="entry"><span>${esc(c.name)}<small>${c.type==='income'?'Доход':'Расход'}</small></span><button class="secondary" type="button" data-delete-category="${esc(c.id)}">Удалить</button></div>`).join('');
     $('transaction-category').innerHTML=categories.filter(c=>c.type===type).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+    renderBudget();
   }
+
+  const monthName = m => { const [y,mm]=m.split('-').map(Number); const n=new Date(y,mm-1,1).toLocaleDateString('ru-RU',{month:'long'}); return n[0].toUpperCase()+n.slice(1)+' '+y; };
+  const shiftMonth = (m,d) => { const [y,mm]=m.split('-').map(Number); const dt=new Date(y,mm-1+d,1); return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0'); };
+
+  function renderBudget(){
+    $('budget-month').textContent=monthName(budgetMonth);
+    const plan=budgets[budgetMonth]||{};
+    const exp=transactions.filter(x=>x.type==='expense'&&!isAdj(x)&&String(x.occurred_on||'').slice(0,7)===budgetMonth);
+    const spentBy={};
+    exp.forEach(x=>{const k=x.category_id==null?'none':String(x.category_id);spentBy[k]=(spentBy[k]||0)+Number(x.amount);});
+    const rows=categories.filter(c=>c.type==='expense').map(c=>({name:c.name,limit:Number(plan[c.id]||0),spent:spentBy[String(c.id)]||0}));
+    if(spentBy.none)rows.push({name:'Без категории',limit:0,spent:spentBy.none});
+    const totalLimit=rows.reduce((s,r)=>s+r.limit,0), totalSpent=exp.reduce((s,x)=>s+Number(x.amount),0);
+    $('budget-total').textContent=`Выделено ${money(totalLimit)} — потрачено ${money(totalSpent)}`;
+    $('budget-hint').classList.toggle('hidden',totalLimit>0);
+    $('budget-list').innerHTML=rows.map(r=>{
+      const pct=r.limit>0?r.spent/r.limit*100:0;
+      const cls=!r.limit?'nolimit':pct>100?'over':pct>=85?'warn':'ok';
+      const status=!r.limit?'без лимита':r.spent>r.limit?'перерасход '+money(r.spent-r.limit):'осталось '+money(r.limit-r.spent);
+      return `<div class="budget-row ${cls}"><div class="budget-head"><span>${esc(r.name)}</span><b>${status}</b></div><div class="progress"><span style="width:${Math.min(100,pct)}%"></span></div><small>Выделено ${r.limit?money(r.limit):'—'} — потрачено ${money(r.spent)}</small></div>`;
+    }).join('');
+  }
+
+  function openBudget(){
+    let plan=budgets[budgetMonth];
+    if(!plan){const prev=Object.keys(budgets).filter(k=>k<budgetMonth).sort().pop();plan=prev?budgets[prev]:{};}
+    $('budget-title').textContent='Лимиты: '+monthName(budgetMonth);
+    $('budget-fields').innerHTML=categories.filter(c=>c.type==='expense').map(c=>`<label>${esc(c.name)}<input type="number" inputmode="decimal" min="0" step="1" data-cat="${esc(c.id)}" value="${plan[c.id]||''}" placeholder="0"></label>`).join('');
+    say('budget-error','');$('budget-dialog').showModal();
+  }
+  $('budget-prev').onclick=()=>{budgetMonth=shiftMonth(budgetMonth,-1);renderBudget();};
+  $('budget-next').onclick=()=>{budgetMonth=shiftMonth(budgetMonth,1);renderBudget();};
+  $('edit-budget').onclick=openBudget;
+  $('cancel-budget').onclick=()=>$('budget-dialog').close();
+  $('budget-form').addEventListener('submit',async e=>{
+    e.preventDefault();
+    const plan={};
+    document.querySelectorAll('#budget-fields input').forEach(i=>{const v=Number(i.value);if(v>0)plan[i.dataset.cat]=v;});
+    const fresh=await client.auth.getUser();
+    const all={...(fresh.data.user?.user_metadata?.budgets||{}),[budgetMonth]:plan};
+    const r=await client.auth.updateUser({data:{budgets:all}});
+    if(r.error)return say('budget-error',r.error.message);
+    user=r.data.user;budgets=all;$('budget-dialog').close();renderBudget();toast('Лимиты сохранены');
+  });
 
   function openTransaction(nextType){
     type=nextType;$('transaction-type').value=type;
@@ -165,7 +210,7 @@
 
   async function start(){
     if(!client)return showApp(false);
-    const result=await client.auth.getUser();user=result.data.user;
+    const result=await client.auth.getUser();user=result.data.user;budgets=user?.user_metadata?.budgets||{};
     if(!user)return showApp(false);
     try{await seedDefaults();await load();showApp(true);}
     catch(err){showApp(false);say('login-message','Ошибка загрузки: '+err.message);}
