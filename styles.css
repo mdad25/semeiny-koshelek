@@ -41,3 +41,10 @@ dialog{width:min(92vw,440px);max-height:90vh;overflow:auto;border:0;border-radiu
 dialog::backdrop{background:rgba(0,0,0,.35);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}dialog form{margin:0}
 #toast{display:none;position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:rgba(44,44,46,.95);color:#fff;font-size:15px;padding:11px 18px;border-radius:999px;max-width:90vw;text-align:center}
 @media(max-width:520px){.goal-grid{grid-template-columns:1fr}.category-form{grid-template-columns:1fr 1fr}.category-form input{grid-column:1/-1}}
+html,body{max-width:100%;overflow-x:hidden}
+h1{font-size:clamp(26px,8vw,32px)}.balance-panel .big-number{font-size:clamp(34px,11vw,44px)}
+.entry>div:first-child,.budget-head span{min-width:0;overflow-wrap:anywhere}.entry .amount{flex-shrink:0}
+select{max-width:100%;text-overflow:ellipsis}.filters select{font-size:16px}
+.filters>:first-child{flex:1.5}.budget-head b{font-size:13px}
+.goal-grid .panel{padding:14px}.goal-grid strong{font-size:20px}.goal-grid .muted{font-size:13px}
+@media(max-width:520px){.goal-grid{grid-template-columns:1fr 1fr}}

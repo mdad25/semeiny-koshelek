@@ -8,6 +8,7 @@
   const OPENING='Начальный остаток', ADJUST='Корректировка остатка';
   const isAdj = x => (x.type==='income'||x.type==='expense') && (x.note===OPENING||x.note===ADJUST);
   const today = () => { const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+  const fmtDate = s => String(s||'').split('-').reverse().join('.');
   let currentFree = 0, hasAdj = false, budgets = {}, budgetMonth = today().slice(0,7);
   const defaults = [
     ['Зарплата','income'],['Прочий доход','income'],['Продукты','expense'],
@@ -75,7 +76,7 @@
       const category=isAdj(x)?x.note:categories.find(c=>String(c.id)===String(x.category_id))?.name ||
         (x.type==='saving' || x.type==='saving_return'?(x.goal_key==='debt'?'Погашение долга':'Лазер'):'Без категории');
       const sign=x.type==='expense'?'−':x.type==='saving'?'↗':'+';
-      return `<div class="entry"><div>${esc(category)}<small>${esc(x.occurred_on||'')} · ${x.person==='partner'?'Девушка':'Я'}${x.note&&!isAdj(x)?' · '+esc(x.note):''}</small></div><div class="amount ${esc(x.type)}">${sign}${money(x.amount)}</div></div>`;
+      return `<div class="entry"><div>${esc(category)}<small>${[esc(fmtDate(x.occurred_on)),isAdj(x)?'':(x.person==='partner'?'Саша':'Матвей'),x.note&&!isAdj(x)?esc(x.note):''].filter(Boolean).join(' · ')}</small></div><div class="amount ${esc(x.type)}">${sign}${money(x.amount)}</div></div>`;
     }).join(''):'<p class="muted">Операций пока нет.</p>';
 
     $('categories').innerHTML=categories.map(c=>`<div class="entry"><span>${esc(c.name)}<small>${c.type==='income'?'Доход':'Расход'}</small></span><button class="secondary" type="button" data-delete-category="${esc(c.id)}">Удалить</button></div>`).join('');
@@ -132,10 +133,12 @@
     $('dialog-title').textContent=type==='balance'?'Сколько денег сейчас':type==='income'?'Новый доход':type==='expense'?'Новый расход':'Пополнение накоплений';
     $('category-field').classList.toggle('hidden',type==='saving'||type==='balance');
     $('person-field').classList.toggle('hidden',type==='balance');
+    $('person-label').textContent=type==='income'?'Кто внёс':type==='expense'?'Кто потратил':'Кто положил';
     $('note-field').classList.toggle('hidden',type==='balance');
     $('amount-label').textContent=type==='balance'?'Сколько денег у вас сейчас, ₽':'Сумма, ₽';
     $('goal-field').classList.toggle('hidden',type!=='saving');
     $('transaction-date').value=today();
+    try{$('transaction-person').value=localStorage.getItem('who')||'me';}catch(_){}
     $('transaction-amount').value='';$('transaction-note').value='';say('dialog-error',type==='balance'?'Приложение запишет разницу с текущим балансом как корректировку.':'');
     render();$('transaction-dialog').showModal();
   }
@@ -161,6 +164,7 @@
   $('add-expense').onclick=()=>openTransaction('expense');
   $('add-saving').onclick=()=>openTransaction('saving');
   $('cancel-dialog').onclick=()=>$('transaction-dialog').close();
+  $('transaction-person').onchange=e=>{try{localStorage.setItem('who',e.target.value);}catch(_){}};
 
   async function saveBalance(target){
     if(!Number.isFinite(target))return say('dialog-error','Введи сумму цифрами.');
