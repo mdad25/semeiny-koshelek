@@ -48,3 +48,5 @@ select{max-width:100%;text-overflow:ellipsis}.filters select{font-size:16px}
 .filters>:first-child{flex:1.5}.budget-head b{font-size:13px}
 .goal-grid .panel{padding:14px}.goal-grid strong{font-size:20px}.goal-grid .muted{font-size:13px}
 @media(max-width:520px){.goal-grid{grid-template-columns:1fr 1fr}}
+.entry.tappable{cursor:pointer;-webkit-user-select:none;user-select:none}.entry.tappable:active{background:var(--fill)}
+button.danger{background:rgba(255,59,48,.12);color:var(--red-t)}button.danger.confirm{background:var(--red);color:#fff}

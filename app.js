@@ -9,6 +9,7 @@
   const isAdj = x => (x.type==='income'||x.type==='expense') && (x.note===OPENING||x.note===ADJUST);
   const today = () => { const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
   const fmtDate = s => String(s||'').split('-').reverse().join('.');
+  let editing = null, busy = false;
   let currentFree = 0, hasAdj = false, budgets = {}, budgetMonth = today().slice(0,7);
   const defaults = [
     ['Зарплата','income'],['Прочий доход','income'],['Продукты','expense'],
@@ -76,7 +77,7 @@
       const category=isAdj(x)?x.note:categories.find(c=>String(c.id)===String(x.category_id))?.name ||
         (x.type==='saving' || x.type==='saving_return'?(x.goal_key==='debt'?'Погашение долга':'Лазер'):'Без категории');
       const sign=x.type==='expense'?'−':x.type==='saving'?'↗':'+';
-      return `<div class="entry"><div>${esc(category)}<small>${[esc(fmtDate(x.occurred_on)),isAdj(x)?'':(x.person==='partner'?'Саша':'Матвей'),x.note&&!isAdj(x)?esc(x.note):''].filter(Boolean).join(' · ')}</small></div><div class="amount ${esc(x.type)}">${sign}${money(x.amount)}</div></div>`;
+      return `<div class="entry tappable" data-tx="${esc(x.id)}"><div>${esc(category)}<small>${[esc(fmtDate(x.occurred_on)),isAdj(x)?'':(x.person==='partner'?'Саша':'Матвей'),x.note&&!isAdj(x)?esc(x.note):''].filter(Boolean).join(' · ')}</small></div><div class="amount ${esc(x.type)}">${sign}${money(x.amount)}</div></div>`;
     }).join(''):'<p class="muted">Операций пока нет.</p>';
 
     $('categories').innerHTML=categories.map(c=>`<div class="entry"><span>${esc(c.name)}<small>${c.type==='income'?'Доход':'Расход'}</small></span><button class="secondary" type="button" data-delete-category="${esc(c.id)}">Удалить</button></div>`).join('');
@@ -129,6 +130,7 @@
   });
 
   function openTransaction(nextType){
+    editing=null;$('delete-transaction').classList.add('hidden');
     type=nextType;$('transaction-type').value=type;
     $('dialog-title').textContent=type==='balance'?'Сколько денег сейчас':type==='income'?'Новый доход':type==='expense'?'Новый расход':'Пополнение накоплений';
     $('category-field').classList.toggle('hidden',type==='saving'||type==='balance');
@@ -142,6 +144,41 @@
     $('transaction-amount').value='';$('transaction-note').value='';say('dialog-error',type==='balance'?'Приложение запишет разницу с текущим балансом как корректировку.':'');
     render();$('transaction-dialog').showModal();
   }
+
+  function openEdit(id){
+    const tx=transactions.find(x=>String(x.id)===String(id));
+    if(!tx)return;
+    if(tx.type==='saving_return')return toast('Эту операцию здесь изменить нельзя');
+    const adjE=isAdj(tx);
+    openTransaction(tx.type);
+    editing=tx;
+    $('dialog-title').textContent=adjE?'Корректировка остатка':tx.type==='income'?'Изменить доход':tx.type==='expense'?'Изменить расход':'Изменить накопление';
+    $('transaction-amount').value=tx.amount;
+    $('transaction-date').value=String(tx.occurred_on||'').slice(0,10)||today();
+    $('transaction-person').value=tx.person==='partner'?'partner':'me';
+    $('transaction-note').value=adjE?'':(tx.note||'');
+    if(tx.type==='saving')$('transaction-goal').value=tx.goal_key||'debt';
+    else{
+      const sel=$('transaction-category'),cv=tx.category_id==null?'':String(tx.category_id);
+      if(![...sel.options].some(o=>o.value===cv))sel.insertAdjacentHTML('afterbegin','<option value="">Без категории</option>');
+      sel.value=cv;
+    }
+    if(adjE)['category-field','person-field','note-field'].forEach(f=>$(f).classList.add('hidden'));
+    say('dialog-error','');
+    const del=$('delete-transaction');del.classList.remove('hidden','confirm');del.textContent='Удалить операцию';
+  }
+  $('transactions').addEventListener('click',e=>{const row=e.target.closest('[data-tx]');if(row)openEdit(row.dataset.tx);});
+  $('delete-transaction').onclick=async()=>{
+    const btn=$('delete-transaction');
+    if(!btn.classList.contains('confirm')){btn.classList.add('confirm');btn.textContent='Точно удалить? Нажми ещё раз';return;}
+    if(!editing||busy)return;
+    busy=true;
+    const r=await client.from('transactions').delete().eq('id',editing.id).select();
+    busy=false;
+    if(r.error)return say('dialog-error',r.error.message);
+    if(!r.data?.length)return say('dialog-error','Не удалось удалить: у базы нет прав на удаление.');
+    $('transaction-dialog').close();editing=null;await load();toast('Операция удалена');
+  };
 
   $('login-form').addEventListener('submit',async e=>{
     e.preventDefault();
@@ -179,8 +216,13 @@
     $('transaction-dialog').close();await load();toast('Остаток обновлён');
   }
   $('set-balance').onclick=()=>openTransaction('balance');
-  $('transaction-form').addEventListener('submit',async e=>{
+  $('transaction-form').addEventListener('submit',e=>{
     e.preventDefault();
+    if(busy)return;
+    busy=true;
+    saveTransaction().catch(err=>say('dialog-error',err.message)).finally(()=>{busy=false;});
+  });
+  async function saveTransaction(){
     const amount=Number($('transaction-amount').value);
     const kind=$('transaction-type').value;
     if(kind==='balance')return saveBalance(amount);
@@ -193,10 +235,17 @@
       category_id:kind==='saving'?null:($('transaction-category').value||null),
       goal_key:kind==='saving'?$ ('transaction-goal').value:null
     };
-    const r=await client.from('transactions').insert(row);
+    if(editing&&isAdj(editing)){row.note=editing.note;row.category_id=null;row.person=editing.person;}
+    const wasEdit=!!editing;
+    let r;
+    if(wasEdit){
+      const {user_id,...upd}=row;
+      r=await client.from('transactions').update(upd).eq('id',editing.id).select();
+      if(!r.error&&!r.data?.length)return say('dialog-error','Не удалось сохранить: у базы нет прав на изменение.');
+    }else r=await client.from('transactions').insert(row);
     if(r.error)return say('dialog-error',r.error.message);
-    $('transaction-dialog').close();await load();toast('Операция сохранена');
-  });
+    $('transaction-dialog').close();editing=null;await load();toast(wasEdit?'Изменения сохранены':'Операция сохранена');
+  }
 
   $('category-form').addEventListener('submit',async e=>{
     e.preventDefault();
