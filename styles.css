@@ -50,3 +50,8 @@ select{max-width:100%;text-overflow:ellipsis}.filters select{font-size:16px}
 @media(max-width:520px){.goal-grid{grid-template-columns:1fr 1fr}}
 .entry.tappable{cursor:pointer;-webkit-user-select:none;user-select:none}.entry.tappable:active{background:var(--fill)}
 button.danger{background:rgba(255,59,48,.12);color:var(--red-t)}button.danger.confirm{background:var(--red);color:#fff}
+.wrap{padding-bottom:calc(96px + env(safe-area-inset-bottom))}#toast{bottom:calc(88px + env(safe-area-inset-bottom))}
+.backbtn{background:transparent;color:var(--tint);padding:4px 0;margin:0 0 6px;font-weight:500;font-size:17px}
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;justify-content:space-around;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:rgba(249,249,251,.88);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid var(--sep)}
+.tabbar button{flex:1;max-width:200px;display:flex;flex-direction:column;align-items:center;gap:3px;background:transparent;color:var(--sub);font-size:11px;font-weight:500;padding:6px 0}
+.tabbar button svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.tabbar button.active{color:var(--tint)}

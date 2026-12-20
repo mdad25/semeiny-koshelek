@@ -9,7 +9,7 @@
   const isAdj = x => (x.type==='income'||x.type==='expense') && (x.note===OPENING||x.note===ADJUST);
   const today = () => { const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
   const fmtDate = s => String(s||'').split('-').reverse().join('.');
-  let editing = null, busy = false;
+  let editing = null, busy = false, currentView = 'home';
   let currentFree = 0, hasAdj = false, budgets = {}, budgetMonth = today().slice(0,7);
   const defaults = [
     ['Зарплата','income'],['Прочий доход','income'],['Продукты','expense'],
@@ -19,7 +19,7 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const say = (id,text) => { $(id).textContent = text || ''; };
   function toast(text){$('toast').textContent=text;$('toast').style.display='block';setTimeout(()=>$('toast').style.display='none',2300);}
-  function showApp(on){$('login-screen').classList.toggle('hidden',on);$('app-screen').classList.toggle('hidden',!on);$('logout').classList.toggle('hidden',!on);}
+  function showApp(on){$('login-screen').classList.toggle('hidden',on);$('app-screen').classList.toggle('hidden',!on);$('logout').classList.toggle('hidden',!on);if(on)setView('home');}
 
   async function seedDefaults(){
     const c = await client.from('categories').select('id').limit(1);
@@ -268,6 +268,16 @@
     try{await seedDefaults();await load();showApp(true);}
     catch(err){showApp(false);say('login-message','Ошибка загрузки: '+err.message);}
   }
+
+  function setView(v){
+    currentView=v;
+    ['home','budget','history','categories'].forEach(n=>$('view-'+n).classList.toggle('hidden',n!==v));
+    document.querySelectorAll('#tabbar button').forEach(b=>b.classList.toggle('active',b.dataset.view===v));
+    $('back-home').classList.toggle('hidden',v==='home');
+    window.scrollTo(0,0);
+  }
+  document.querySelectorAll('#tabbar button').forEach(b=>{b.onclick=()=>setView(currentView===b.dataset.view?'home':b.dataset.view);});
+  $('back-home').onclick=()=>setView('home');
 
   if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
   if(client)client.auth.getSession().then(({data})=>{if(data.session)start();});

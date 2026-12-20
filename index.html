@@ -8,13 +8,13 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon-3.png">
-  <link rel="stylesheet" href="./styles.css?v=7">
+  <link rel="stylesheet" href="./styles.css?v=11">
   <title>Семейный кошелёк</title>
 </head>
 <body>
   <main class="wrap">
     <header class="topbar">
-      <div><h1>Семейный кошелёк</h1><p class="muted">Общий бюджет семьи · версия 10</p></div>
+      <div><h1>Семейный кошелёк</h1><p class="muted">Общий бюджет семьи · версия 11</p></div>
       <button id="logout" class="secondary hidden" type="button">Выйти</button>
     </header>
 
@@ -30,6 +30,8 @@
     </section>
 
     <section id="app-screen" class="hidden">
+      <button id="back-home" class="backbtn hidden" type="button">‹ Главная</button>
+      <div id="view-home" class="view">
       <section class="panel balance-panel">
         <span class="muted">Свободный баланс</span>
         <strong id="free-balance" class="big-number">0 ₽</strong>
@@ -60,7 +62,9 @@
         <button id="add-expense" type="button">− Расход</button>
         <button id="add-saving" class="secondary" type="button">＋ В накопления</button>
       </div>
+      </div>
 
+      <div id="view-budget" class="view hidden">
       <section class="panel">
         <h2>Бюджет месяца</h2>
         <div class="month-nav"><button id="budget-prev" class="secondary" type="button" aria-label="Предыдущий месяц">‹</button><strong id="budget-month"></strong><button id="budget-next" class="secondary" type="button" aria-label="Следующий месяц">›</button></div>
@@ -69,7 +73,9 @@
         <div id="budget-list"></div>
         <button id="edit-budget" class="secondary wide" type="button">Задать лимиты</button>
       </section>
+      </div>
 
+      <div id="view-history" class="view hidden">
       <section class="panel">
         <h2>История операций</h2>
         <p class="muted">Нажми на операцию, чтобы изменить или удалить её.</p>
@@ -84,7 +90,9 @@
         </div>
         <div id="transactions"></div>
       </section>
+      </div>
 
+      <div id="view-categories" class="view hidden">
       <section class="panel">
         <h2>Категории</h2>
         <form id="category-form" class="category-form">
@@ -94,6 +102,13 @@
         </form>
         <div id="categories"></div>
       </section>
+      </div>
+
+      <nav id="tabbar" class="tabbar" aria-label="Разделы">
+        <button type="button" data-view="budget"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v9h9"/></svg><span>Бюджет</span></button>
+        <button type="button" data-view="history"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>История</span></button>
+        <button type="button" data-view="categories"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg><span>Категории</span></button>
+      </nav>
     </section>
   </main>
 
@@ -136,6 +151,6 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./config.js"></script>
-  <script src="./app.js?v=7"></script>
+  <script src="./app.js?v=11"></script>
 </body>
 </html>
